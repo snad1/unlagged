@@ -232,7 +232,7 @@ jobs:
         run: echo "${{ github.sha }}" > verified.txt
       - name: Upload the marker
         if: steps.gate.outputs.verified != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.gate.outputs.marker }}
           path: verified.txt
