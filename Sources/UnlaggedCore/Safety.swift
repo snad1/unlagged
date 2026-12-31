@@ -115,6 +115,46 @@ public enum VirusScanner {
 
     public static var isInstalled: Bool { program != nil }
 
+    /// Where Homebrew and ClamAV keep the virus databases.
+    static let databaseFolders = [
+        "/opt/homebrew/var/lib/clamav",
+        "/usr/local/var/lib/clamav",
+        "/var/lib/clamav",
+        "/usr/local/share/clamav",
+    ]
+
+    /// The files freshclam writes. The daily one is updated most often.
+    static let databaseFiles = [
+        "daily.cvd", "daily.cld", "main.cvd", "main.cld", "bytecode.cvd", "bytecode.cld",
+    ]
+
+    public enum Definitions: Sendable, Equatable {
+        /// Days since the newest database file was written.
+        case current(age: Int)
+        case stale(age: Int)
+        case missing
+    }
+
+    /// How old the newest virus database file is. A clean result means little
+    /// when the definitions haven't been updated for weeks.
+    public static func definitions(
+        in folders: [URL]? = nil, now: Date = Date(), maxAgeDays: Int = 7
+    ) -> Definitions {
+        let roots = folders ?? databaseFolders.map { URL(fileURLWithPath: $0) }
+        var newest: Date?
+        for folder in roots {
+            for name in databaseFiles {
+                let values = try? folder.appendingPathComponent(name)
+                    .resourceValues(forKeys: [.contentModificationDateKey])
+                guard let date = values?.contentModificationDate else { continue }
+                newest = max(newest ?? .distantPast, date)
+            }
+        }
+        guard let newestDate = newest else { return .missing }
+        let age = max(0, Calendar.current.dateComponents([.day], from: newestDate, to: now).day ?? 0)
+        return age <= maxAgeDays ? .current(age: age) : .stale(age: age)
+    }
+
     /// Reports only. ClamAV isn't asked to move or delete anything.
     public static func scan(_ folder: URL) -> Outcome {
         guard let program, let result = Tool.execute(program, [
