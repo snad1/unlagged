@@ -45,6 +45,8 @@ final class AppModel: ObservableObject {
     @Published var permissionsLoaded = false
     @Published var safetyFindings: [SafetyFinding]?
     @Published var virusResult: VirusScanner.Outcome?
+    @Published var virusFolder: URL?
+    @Published var virusDefinitions: VirusScanner.Definitions?
     @Published var cloud = CloudReport()
     @Published var cloudScanned = false
     @Published var cloudProblems = 0
@@ -613,10 +615,34 @@ final class AppModel: ObservableObject {
     }
 
     func scanForViruses() async {
+        await scanForViruses(in: scanner.home.appendingPathComponent("Downloads"))
+    }
+
+    /// ClamAV can scan any folder the person picks. Reports only.
+    func scanForViruses(in folder: URL) async {
         virusResult = nil
-        virusResult = await scan("Scanning Downloads. This can take a while…") {
-            VirusScanner.scan($0.home.appendingPathComponent("Downloads"))
+        virusFolder = folder
+        virusResult = await scan("Scanning \(folder.lastPathComponent). This can take a while…") { _ in
+            VirusScanner.scan(folder)
         }
+        await loadVirusDefinitions()
+    }
+
+    /// Reads the definitions' age once, so redrawing the view doesn't touch the disk.
+    func loadVirusDefinitions() async {
+        virusDefinitions = await Task.detached { VirusScanner.definitions() }.value
+    }
+
+    /// Asks for a folder, then scans it with ClamAV.
+    func chooseFolderForVirusScan() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Scan"
+        panel.message = "Choose a folder to scan with ClamAV"
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        Task { await scanForViruses(in: folder) }
     }
 
     func openPrivacySettings(_ page: String) {

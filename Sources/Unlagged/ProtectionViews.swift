@@ -157,6 +157,7 @@ struct SafetyView: View {
             }
         }
         .navigationTitle("Safety check")
+        .task { await model.loadVirusDefinitions() }
     }
 
     private func row(_ finding: SafetyFinding) -> some View {
@@ -177,27 +178,61 @@ struct SafetyView: View {
     @ViewBuilder private var virusRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Virus scan of Downloads").font(.headline)
+                Text("Virus scan").font(.headline)
                 Spacer()
                 if VirusScanner.isInstalled {
-                    Button("Scan with ClamAV") { Task { await model.scanForViruses() } }
+                    Button("Scan Downloads") { Task { await model.scanForViruses() } }
+                        .disabled(model.busy != nil)
+                    Button("Choose Folder…") { model.chooseFolderForVirusScan() }
                         .disabled(model.busy != nil)
                 }
             }
             if !VirusScanner.isInstalled {
                 Text("Install the free ClamAV scanner to use this. With Homebrew: brew install clamav")
                     .foregroundStyle(.secondary).textSelection(.enabled)
+            } else {
+                definitionsRow
             }
             switch model.virusResult {
             case .none: EmptyView()
-            case .clean: Text("ClamAV found nothing it recognizes.")
+            case .clean:
+                scannedFolder
+                Text("ClamAV found nothing it recognizes.")
             case .failed:
                 Text("The scan didn't finish. ClamAV may need its definitions: run freshclam.")
             case .found(let names):
+                scannedFolder
                 Text("ClamAV flagged \(names.count). Don't open these files.")
                 ForEach(names, id: \.self) { Text($0).font(.callout).textSelection(.enabled) }
             }
         }
         .padding(.vertical, 8)
+    }
+
+    /// Only shown once a scan has finished, so it never claims a folder was
+    /// scanned while ClamAV is still working or after it failed.
+    @ViewBuilder private var scannedFolder: some View {
+        if let folder = model.virusFolder {
+            Text("Scanned \(folder.path)")
+                .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder private var definitionsRow: some View {
+        if let definitions = model.virusDefinitions {
+            switch definitions {
+            case .current(let age):
+                Text(age == 0
+                    ? "Virus definitions are up to date."
+                    : "Virus definitions are up to date (last updated \(age) day\(age == 1 ? "" : "s") ago).")
+                    .font(.callout).foregroundStyle(.secondary)
+            case .stale(let age):
+                Text("Virus definitions are \(age) days old. Update them with freshclam before trusting a clean result.")
+                    .font(.callout).foregroundStyle(.orange)
+            case .missing:
+                Text("Virus definitions weren't found. Run freshclam to download them.")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+        }
     }
 }
