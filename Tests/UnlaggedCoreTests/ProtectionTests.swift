@@ -97,6 +97,23 @@ final class ProtectionTests: XCTestCase {
         XCTAssertEqual(names, ["/a/file: Test-Name"])
     }
 
+    func testReportsHowOldTheVirusDefinitionsAre() throws {
+        let folder = home.appendingPathComponent("clamav")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        XCTAssertEqual(VirusScanner.definitions(in: [folder]), .missing)
+
+        let daily = folder.appendingPathComponent("daily.cvd")
+        try Data("database".utf8).write(to: daily)
+        let now = Date()
+        try FileManager.default.setAttributes(
+            [.modificationDate: now.addingTimeInterval(-2 * 86_400)], ofItemAtPath: daily.path)
+        XCTAssertEqual(VirusScanner.definitions(in: [folder], now: now), .current(age: 2))
+
+        try FileManager.default.setAttributes(
+            [.modificationDate: now.addingTimeInterval(-12 * 86_400)], ofItemAtPath: daily.path)
+        XCTAssertEqual(VirusScanner.definitions(in: [folder], now: now), .stale(age: 12))
+    }
+
     func testVirusScannerExitCodesTellScriptsWhatHappened() {
         XCTAssertEqual(VirusScanner.Outcome.clean.exitCode, 0)
         XCTAssertEqual(VirusScanner.Outcome.found(["/a/file: Test-Name"]).exitCode, 1)
