@@ -65,6 +65,7 @@ final class AppModel: ObservableObject {
     @Published var networksKept = false
     @Published var mailIndexResult: String?
     @Published var frozen: [NSRunningApplication] = []
+    let attention = Attention()
     @Published var health: HealthReport?
     @Published var diskShares: [DiskShare] = []
     @Published var measuringDisk = false
@@ -85,6 +86,7 @@ final class AppModel: ObservableObject {
     @Published var report: RemovalReport?
 
     init() {
+        attention.startWatchingMemory()
         Task { [weak self] in
             while let self {
                 await self.watchForFrozenApps()
@@ -93,7 +95,7 @@ final class AppModel: ObservableObject {
         }
         Task { [weak self] in
             while let self {
-                self.refreshDisk()
+                await self.loadDisk()
                 await self.warnIfLowOnSpace()
                 await self.sendHelperAlerts()
                 try? await Task.sleep(nanoseconds: 300_000_000_000)
@@ -104,29 +106,32 @@ final class AppModel: ObservableObject {
     private func watchForFrozenApps() async {
         let settings = UserDefaults.standard
         guard settings.bool(forKey: "frozenAlerts"), FrozenApps.isAllowed else {
-            if !frozen.isEmpty { frozen = [] }
+            if !frozen.isEmpty {
+                frozen = []
+                attention.frozenChanged([])
+            }
             return
         }
         let ids = await FrozenApps.find()
-        let known = Set(frozen.map(\.processIdentifier))
         let found = NSWorkspace.shared.runningApplications
             .filter { ids.contains($0.processIdentifier) }
         if found != frozen { frozen = found }
-        for app in found where !known.contains(app.processIdentifier) {
-            await Reminders.send(HelperAlert(
-                id: "frozen \(app.processIdentifier)",
-                title: "\(app.localizedName ?? "An app") has stopped responding",
-                body: "Give it a minute. If it stays stuck, force it to quit from Unlagged's icon."))
-        }
+        attention.frozenChanged(found)
     }
 
     func forceQuit(_ app: NSRunningApplication) {
-        app.forceTerminate()
-        frozen.removeAll { $0 == app }
+        attention.forceQuit(app)
+        if attention.problem == nil { frozen.removeAll { $0 == app } }
     }
 
     func refreshDisk() {
-        disk = DiskSpace.current(home: scanner.home)
+        Task { await loadDisk() }
+    }
+
+    /// macOS can take seconds to answer, which would freeze the window if it waited here.
+    private func loadDisk() async {
+        let home = scanner.home
+        disk = await Task.detached { DiskSpace.current(home: home) }.value
     }
 
     /// Each alert appears at most once a day.
@@ -141,7 +146,9 @@ final class AppModel: ObservableObject {
         }.value
         var sent = settings.dictionary(forKey: "sentAlerts") as? [String: Date] ?? [:]
         sent = sent.filter { Date().timeIntervalSince($0.value) < 86_400 }
-        for alert in alerts where sent[alert.id] == nil {
+        // The pop-up already covers memory, and can do something about it.
+        let hasPopup = settings.bool(forKey: "memoryPopup")
+        for alert in alerts where sent[alert.id] == nil && !(hasPopup && alert.id == "memory") {
             sent[alert.id] = Date()
             await Reminders.send(alert)
         }
@@ -244,7 +251,7 @@ final class AppModel: ObservableObject {
     // MARK: Health
 
     func refreshHealth() async {
-        refreshDisk()
+        await loadDisk()
         let found = await Task.detached { (BatteryHealth.load(), ConnectedDevice.load()) }.value
         battery = found.0
         devices = found.1

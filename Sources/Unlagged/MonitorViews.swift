@@ -128,6 +128,7 @@ struct SettingsView: View {
     @AppStorage("warnLowSpace") private var warnLowSpace = false
     @AppStorage("helperAlerts") private var helperAlerts = false
     @AppStorage("frozenAlerts") private var frozenAlerts = false
+    @AppStorage("memoryPopup") private var memoryPopup = false
     @AppStorage("menuBarFreeSpace") private var menuBarFreeSpace = false
     @State private var noticesBlocked = false
 
@@ -141,6 +142,17 @@ struct SettingsView: View {
             if let loginProblem {
                 Text(loginProblem).font(.caption).foregroundStyle(.secondary)
             }
+            SwiftUI.Section("Pop-ups") {
+                Toggle("When an app stops responding", isOn: Binding(
+                    get: { frozenAlerts }, set: setFrozenAlerts))
+                if frozenAlerts && !FrozenApps.isAllowed {
+                    Text("Turn on Unlagged in System Settings, Privacy & Security, Accessibility.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Toggle("When memory has nearly run out", isOn: $memoryPopup)
+                Text("Pop-ups let you wait or close an app. Nothing closes unless you choose it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             SwiftUI.Section("Notifications") {
                 Toggle("Remind me to run a check-up every Monday", isOn: Binding(
                     get: { weeklyReminder }, set: setWeekly))
@@ -148,15 +160,9 @@ struct SettingsView: View {
                     get: { warnLowSpace }, set: setLowSpace))
                 Toggle("Warn me about memory, a full Trash, device batteries and external disks",
                        isOn: Binding(get: { helperAlerts }, set: setHelperAlerts))
-                Toggle("Tell me when an app stops responding", isOn: Binding(
-                    get: { frozenAlerts }, set: setFrozenAlerts))
-                if frozenAlerts && !FrozenApps.isAllowed {
-                    Text("Turn on Unlagged in System Settings, Privacy & Security, Accessibility.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
                 Text(noticesBlocked
                      ? "Allow notifications for Unlagged in System Settings first."
-                     : "Warnings work while Unlagged is open or in the menu bar.")
+                     : "Warnings and pop-ups work while Unlagged is open or in the menu bar.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             SwiftUI.Section("Cleaning history") {
@@ -211,9 +217,7 @@ struct SettingsView: View {
 
     private func setFrozenAlerts(_ on: Bool) {
         frozenAlerts = on
-        guard on else { return }
-        if !FrozenApps.isAllowed { FrozenApps.askForAccess() }
-        Task { noticesBlocked = !(await Reminders.askPermission()) }
+        if on && !FrozenApps.isAllowed { FrozenApps.askForAccess() }
     }
 
     private func setLowSpace(_ on: Bool) {

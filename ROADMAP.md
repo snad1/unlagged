@@ -14,6 +14,19 @@ Make it easy to trust, install and contribute to.
 - [ ] **Offer a Homebrew cask**<br>Let people install with one command once releases are notarized.
 - [ ] **Get the app ready for translation** (good first issue)<br>Move text into string catalogs, then invite translators.
 
+## Next: smart pop-ups
+
+Notice trouble as it starts, explain it and offer a fix.
+
+- [ ] **Show a pop-up for frozen apps and low memory**<br>Float a small pop-up near the menu bar, with Wait and Force quit for frozen apps and Quit for the apps using most memory. Nothing closes unless the person chooses it.
+- [ ] **Spot apps that stay busy**<br>Show a pop-up when an app has used a lot of processor time for several minutes, with the option to quit it or ignore it from then on.
+- [ ] **Offer quick fixes when the disk is nearly full**<br>Turn the low disk space notification into a pop-up that shows what can be cleared safely.
+- [ ] **Explain heat and battery drain** (research)<br>When the Mac is hot or the battery drops quickly, say which apps are most likely responsible.
+- [ ] **Let people set when pop-ups appear** (good first issue)<br>Stay quiet during full-screen apps, presentations and Focus. Allow an app to be ignored for good.
+- [ ] **Record past slowdowns**<br>Keep a short history on the Mac of what froze, when, and how busy the Mac was, so repeat offenders stand out.
+- [ ] **Make sure Unlagged never freezes** (help wanted)<br>Find anything that blocks the main thread, such as large lists, icons and system calls. Add a test that fails when a screen takes too long.
+- [ ] **Use little memory and power in the background** (help wanted)<br>Measure the menu bar helper over a full day, then set limits that every release must meet.
+
 ## 0.15 Command line
 
 Use the same engine from the terminal and in scripts.

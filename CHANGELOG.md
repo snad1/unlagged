@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Pop-ups when an app stops responding or memory has nearly run out. Turn them on in Settings.
+- Frozen apps are found faster when several are stuck at once.
+- Unlagged no longer waits on the disk while drawing its window, which could make it freeze.
+
 ## 0.14.0
 
 First open source release.

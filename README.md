@@ -17,7 +17,7 @@ Unlagged is a free, open source Mac app. Files it clears go to the Trash first, 
 | **Files** | Space map, large files, duplicates, similar photos, cloud files |
 | **Apps** | Uninstaller, update checker, browser tabs, background items |
 | **Protect** | Safety check, privacy traces, saved Wi-Fi networks, app permissions |
-| **System** | Live monitor, maintenance, menu bar helper with alerts |
+| **System** | Live monitor, maintenance, menu bar helper, pop-ups for frozen apps and low memory |
 
 ## Install
 
@@ -74,7 +74,7 @@ macOS asks before Unlagged can use each of these. Everything else works without 
 |---|---|
 | Full Disk Access | App permissions, Safari data, recent items, device backups, Mail's index |
 | Automation | Email, browser tabs, emptying the Trash |
-| Accessibility | Alerts when an app freezes |
+| Accessibility | Pop-ups when an app freezes |
 | Notifications | Reminders and alerts |
 
 ## Join in
