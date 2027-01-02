@@ -27,6 +27,14 @@ Notice trouble as it starts, explain it and offer a fix.
 - [ ] **Make sure Unlagged never freezes** (help wanted)<br>Find anything that blocks the main thread, such as large lists, icons and system calls. Add a test that fails when a screen takes too long.
 - [ ] **Use little memory and power in the background** (help wanted)<br>Measure the menu bar helper over a full day, then set limits that every release must meet.
 
+## Next: clear readings
+
+Show how the Mac is really doing, and say how every number is measured.
+
+- [ ] **Open an app to see its processes**<br>Let people expand an app to see each helper, what it uses and what started it, then quit just that one where it's safe.
+- [ ] **Show disk, graphics and energy use by app** (research)<br>Add what each app reads and writes, its graphics use and its share of battery drain.
+- [ ] **Check our numbers against Activity Monitor** (good first issue)<br>Add a repeatable test that compares memory, processor and swap figures with macOS's own tools and reports any gap.
+
 ## 0.15 Command line
 
 Use the same engine from the terminal and in scripts.

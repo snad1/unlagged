@@ -294,7 +294,7 @@ struct AppsView: View {
                     .padding(10)
                 List(matches, selection: $chosenID) { app in
                     HStack {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+                        Image(nsImage: AppIcon.of(app.url.path))
                             .resizable().frame(width: 24, height: 24)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(app.name)
@@ -483,6 +483,6 @@ struct ReportView: View {
 }
 
 /// "1 item" or "3 items".
-func counted(_ number: Int, _ noun: String) -> String {
-    "\(number) \(noun)\(number == 1 ? "" : "s")"
+func counted(_ number: Int, _ noun: String, _ plural: String? = nil) -> String {
+    "\(number) \(number == 1 ? noun : plural ?? noun + "s")"
 }

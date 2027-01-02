@@ -47,7 +47,7 @@ final class Attention: ObservableObject {
         else { return }
         checkingMemory = true
         defer { checkingMemory = false }
-        let usage = await Task.detached { AppUsage.load() }.value
+        let usage = await Task.detached { ProcessMeter().read() }.value
         var running: [String: NSRunningApplication] = [:]
         for app in NSWorkspace.shared.runningApplications
         where app.activationPolicy == .regular && app != .current

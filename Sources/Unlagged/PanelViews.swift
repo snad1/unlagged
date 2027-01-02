@@ -9,6 +9,11 @@ struct MenuBarPanel: View {
     @StateObject private var monitor = MonitorModel()
     @AppStorage("helperTopic") private var chosen = Topic.memory.rawValue
     @State private var forcing: pid_t?
+    @AppStorage("frozenAlerts") private var frozenAlerts = false
+    @AppStorage("memoryPopup") private var memoryPopup = false
+
+    /// One height for every reading. macOS doesn't keep the panel under the menu bar when it shrinks.
+    private var height: CGFloat { min(640, (NSScreen.main?.visibleFrame.height ?? 700) - 24) }
 
     private var topics: [Topic] { Topic.available(monitor.reading) }
     private var topic: Topic { topics.first { $0.rawValue == chosen } ?? .memory }
@@ -18,9 +23,15 @@ struct MenuBarPanel: View {
             if let health = model.health { HealthLine(report: health) }
             ForEach(model.frozen, id: \.processIdentifier) { frozenRow($0) }
             picker
-            Card { TopicDetail(monitor: monitor, topic: topic) { show($0) } }
-                .redacted(reason: monitor.ready ? [] : .placeholder)
-            if let suggestion = model.suggestions.first {
+            ScrollView {
+                Card { TopicDetail(monitor: monitor, topic: topic) { show($0) } }
+                    .redacted(reason: monitor.ready ? [] : .placeholder)
+            }
+            .id(topic)
+            .frame(maxHeight: .infinity)
+            if !frozenAlerts || !FrozenApps.isAllowed {
+                popupsOff
+            } else if let suggestion = model.suggestions.first {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(suggestion.title)
@@ -39,9 +50,28 @@ struct MenuBarPanel: View {
             }
         }
         .padding(16)
-        .frame(width: 400)
+        .frame(width: 400, height: height, alignment: .top)
         .task { await monitor.watch() }
         .task { await model.refreshHealth() }
+    }
+
+    private var popupsOff: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(frozenAlerts ? "Pop-ups need your permission" : "Pop-ups are off")
+                Text(frozenAlerts
+                     ? "Allow Unlagged in System Settings, under Accessibility."
+                     : "Turn them on to hear when an app freezes or memory runs out.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button(frozenAlerts ? "Allow…" : "Turn on") {
+                if !frozenAlerts { memoryPopup = true }
+                frozenAlerts = true
+                if !FrozenApps.isAllowed { FrozenApps.askForAccess() }
+            }
+        }
     }
 
     private var picker: some View {

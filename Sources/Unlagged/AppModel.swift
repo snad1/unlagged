@@ -103,15 +103,30 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Without this, macOS slows background apps down and pop-ups could arrive minutes late.
+    private var stayAwake: NSObjectProtocol?
+
+    private func keepWatching(_ on: Bool) {
+        if on, stayAwake == nil {
+            stayAwake = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for frozen apps")
+        } else if !on, let activity = stayAwake {
+            ProcessInfo.processInfo.endActivity(activity)
+            stayAwake = nil
+        }
+    }
+
     private func watchForFrozenApps() async {
         let settings = UserDefaults.standard
         guard settings.bool(forKey: "frozenAlerts"), FrozenApps.isAllowed else {
+            keepWatching(false)
             if !frozen.isEmpty {
                 frozen = []
                 attention.frozenChanged([])
             }
             return
         }
+        keepWatching(true)
         let ids = await FrozenApps.find()
         let found = NSWorkspace.shared.runningApplications
             .filter { ids.contains($0.processIdentifier) }

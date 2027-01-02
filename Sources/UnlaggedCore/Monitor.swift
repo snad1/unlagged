@@ -12,6 +12,11 @@ public struct SystemReading: Sendable {
     public var memoryApps: Int64 = 0
     public var memoryWired: Int64 = 0
     public var memoryCompressed: Int64 = 0
+    /// How large the compressed part was before macOS squeezed it.
+    public var memoryBeforeCompression: Int64 = 0
+    /// Copies of files kept for speed. macOS gives this up as soon as an app needs room.
+    public var memoryCached: Int64 = 0
+    public var memoryFree: Int64 { max(0, memoryTotal - memoryUsed - memoryCached) }
     public var swap: Int64 = 0
     /// Nil on Macs without a battery.
     public var battery: Int?
@@ -59,6 +64,9 @@ public final class SystemMonitor {
             reading.memoryWired = memory.wired
             reading.memoryCompressed = memory.compressed
             reading.memoryUsed = memory.apps + memory.wired + memory.compressed
+            reading.memoryBeforeCompression = memory.original
+            reading.memoryCached = min(
+                memory.cached, max(0, reading.memoryTotal - reading.memoryUsed))
         }
         reading.swap = MacInfo.swapUsed
         if let battery = Self.battery() {
@@ -134,7 +142,9 @@ public final class SystemMonitor {
         return (busy, UInt64(system), busy + UInt64(idle))
     }
 
-    private static func memory() -> (apps: Int64, wired: Int64, compressed: Int64)? {
+    private static func memory() -> (
+        apps: Int64, wired: Int64, compressed: Int64, original: Int64, cached: Int64
+    )? {
         var info = vm_statistics64_data_t()
         var count = mach_msg_type_number_t(
             MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
@@ -150,7 +160,9 @@ public final class SystemMonitor {
         let page = Int64(getpagesize())
         let apps = Int64(info.internal_page_count) - Int64(info.purgeable_count)
         return (max(0, apps) * page, Int64(info.wire_count) * page,
-                Int64(info.compressor_page_count) * page)
+                Int64(info.compressor_page_count) * page,
+                Int64(info.total_uncompressed_pages_in_compressor) * page,
+                (Int64(info.external_page_count) + Int64(info.purgeable_count)) * page)
     }
 
     private static func battery() -> (percent: Int, charging: Bool)? {

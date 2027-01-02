@@ -5,32 +5,51 @@ import UnlaggedCore
 
 @MainActor
 final class MonitorModel: ObservableObject {
-    @Published var reading = SystemReading()
-    @Published var ready = false
-    @Published var apps: [AppUsage] = []
-    @Published var disks: [ExternalDisk] = []
-    @Published var wifi: WiFiSafety?
+    private struct Snapshot {
+        var reading = SystemReading()
+        var ready = false
+        var apps: [AppUsage] = []
+        var disks: [ExternalDisk] = []
+        var wifi: WiFiSafety?
+        var load: [Double] = []
+        var samples: [Sample] = []
+    }
+
+    /// Published as one value, so each reading redraws the screen once.
+    @Published private var now = Snapshot()
+    var reading: SystemReading { now.reading }
+    var ready: Bool { now.ready }
+    var apps: [AppUsage] { now.apps }
+    var disks: [ExternalDisk] { now.disks }
+    var wifi: WiFiSafety? { now.wifi }
+    var load: [Double] { now.load }
     /// The last few minutes, oldest first.
-    @Published var samples: [Sample] = []
+    var samples: [Sample] { now.samples }
     private let monitor = SystemMonitor()
+    private let meter = ProcessMeter()
 
     /// Runs only while something on screen is showing the numbers.
     func watch() async {
         _ = monitor.read()
         try? await Task.sleep(nanoseconds: 500_000_000)
         while !Task.isCancelled {
-            reading = monitor.read()
-            ready = true
-            samples = Array((samples + [Sample(
+            let meter = self.meter
+            let found = await Task.detached(priority: .utility) {
+                (meter.read(), ExternalDisk.connected(), WiFiSafety.current())
+            }.value
+            let reading = monitor.read()
+            var next = now
+            next.reading = reading
+            next.ready = true
+            next.apps = found.0
+            next.disks = found.1
+            next.wifi = found.2
+            next.load = MacInfo.load
+            next.samples = Array((next.samples + [Sample(
                 date: Date(), apps: max(0, reading.processor - reading.system),
                 system: reading.system, down: Double(reading.downloading),
                 up: Double(reading.uploading))]).suffix(60))
-            let found = await Task.detached {
-                (AppUsage.load(), ExternalDisk.connected(), WiFiSafety.current())
-            }.value
-            apps = found.0
-            disks = found.1
-            wifi = found.2
+            now = next
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
     }

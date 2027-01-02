@@ -77,6 +77,11 @@ struct TopicDetail: View {
             Headline(value: "\(disk.free.fileSize) free", caption: diskAdvice(disk))
             SplitBar(parts: diskParts(disk), total: Double(disk.total),
                      rest: ("Free", disk.free.fileSize))
+            Fact(name: "Empty right now", value: disk.empty.fileSize)
+            if disk.clearable > 0 {
+                Fact(name: "macOS can clear when needed", value: disk.clearable.fileSize,
+                     note: "Cloud copies, snapshots and caches. Counted as free above, as Finder does.")
+            }
             if let trash = model.trashSize { Fact(name: "In the Trash", value: trash.fileSize) }
             HStack {
                 if model.measuringDisk {
@@ -130,8 +135,8 @@ struct TopicDetail: View {
     // MARK: Memory
 
     @ViewBuilder private var memory: some View {
-        let free = max(0, reading.memoryTotal - reading.memoryUsed)
-        Headline(value: "\(reading.memoryUsed.memorySize) in use", caption: memoryAdvice)
+        Headline(value: "\(reading.memoryUsed.memorySize) of \(reading.memoryTotal.memorySize)",
+                 caption: memoryAdvice)
         SplitBar(parts: [
             Part(name: "Apps", amount: Double(reading.memoryApps),
                  label: reading.memoryApps.memorySize, color: Theme.series[0]),
@@ -139,10 +144,28 @@ struct TopicDetail: View {
                  label: reading.memoryWired.memorySize, color: Theme.series[1]),
             Part(name: "Compressed to save room", amount: Double(reading.memoryCompressed),
                  label: reading.memoryCompressed.memorySize, color: Theme.series[2]),
-        ], total: Double(reading.memoryTotal), rest: ("Available", free.memorySize))
-        Fact(name: "Borrowed from the disk", value: reading.swap.memorySize,
-             note: "Called swap. A large amount means your apps need more memory than you have.")
-        apps("Using the most memory", monitor.apps) { "about \($0.memory.memorySize)" }
+            Part(name: "Cached files, freed when needed", amount: Double(reading.memoryCached),
+                 label: reading.memoryCached.memorySize, color: Theme.quiet),
+        ], total: Double(reading.memoryTotal), rest: ("Free", reading.memoryFree.memorySize))
+        Fact(name: "Memory pressure", value: pressureName,
+             note: "macOS's own verdict on whether it's coping. This is the number to trust.")
+        Fact(name: "Borrowed from the disk (swap)", value: reading.swap.memorySize,
+             note: "Parts of apps moved to disk to make room. It can stay high after things calm down.")
+        Fact(name: "Compressed from", value: reading.memoryBeforeCompression.memorySize,
+             note: "Now squeezed into \(reading.memoryCompressed.memorySize).")
+        apps("Using the most memory", monitor.apps) { $0.memory.memorySize } detail: {
+            "\(counted($0.processes, "process", "processes")), about \($0.resident.memorySize) in memory now"
+        }
+        Text("The large number also counts parts of the app that are compressed or on the disk, as Activity Monitor does. That's why apps can add up to more than the memory in use.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var pressureName: String {
+        switch reading.pressure {
+        case .normal: return "Normal"
+        case .high: return "High"
+        case .critical: return "Critical"
+        }
     }
 
     private var memoryAdvice: String {
@@ -161,15 +184,29 @@ struct TopicDetail: View {
             .init(name: "Apps", color: Theme.series[0]) { $0.apps },
             .init(name: "macOS", color: Theme.series[1]) { $0.system },
         ], top: 1) { "\(Int(($0 * 100).rounded()))%" }
-        Fact(name: "Chip", value: MacInfo.chip)
+        Fact(name: "Idle", value: "\(Int(((1 - reading.processor) * 100).rounded()))%")
+        if monitor.load.count == 3 {
+            Fact(name: "Load over 1, 5 and 15 minutes",
+                 value: monitor.load.map { $0.formatted(.number.precision(.fractionLength(1))) }
+                    .joined(separator: " · "),
+                 note: "Programs running or waiting. Above \(MacInfo.cores), some are waiting for a turn.")
+        }
+        Fact(name: "Chip", value: MacInfo.chip, note: coreText)
         if let started = MacInfo.started {
             Fact(name: "Last restarted", value: started.formatted(.relative(presentation: .named)))
         }
         apps("Working hardest", monitor.apps.sorted { $0.processor > $1.processor }) {
-            "\(Int($0.processor))%"
+            "\(Int($0.processor.rounded()))%"
+        } detail: {
+            counted($0.processes, "process", "processes")
         }
-        Text("Here, 100% means one processor core, so a busy app can go higher.")
-            .font(.caption).foregroundStyle(.secondary)
+        Text("Measured over the last few seconds. 100% means one core, so this Mac can reach \(MacInfo.cores * 100)%.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var coreText: String {
+        guard let kinds = MacInfo.coreKinds else { return counted(MacInfo.cores, "core") }
+        return "\(MacInfo.cores) cores: \(kinds.fast) fast and \(kinds.efficient) efficient."
     }
 
     private var heatAdvice: String {
@@ -207,7 +244,9 @@ struct TopicDetail: View {
 
     private var batteryAdvice: String {
         if reading.charging { return "Charging." }
-        guard let minutes = reading.minutesLeft else { return "Not charging." }
+        guard let minutes = reading.minutesLeft else {
+            return reading.battery == 100 ? "Fully charged." : "Not charging."
+        }
         return "About \(minutes / 60) hr \(minutes % 60) min left at this pace."
     }
 
@@ -259,20 +298,25 @@ struct TopicDetail: View {
     // MARK: Apps
 
     @ViewBuilder private func apps(
-        _ title: String, _ list: [AppUsage], value: @escaping (AppUsage) -> String
+        _ title: String, _ list: [AppUsage], value: @escaping (AppUsage) -> String,
+        detail: @escaping (AppUsage) -> String
     ) -> some View {
         if !list.isEmpty {
+            let running = quittable
             Divider()
             Text(title).font(.headline)
-            ForEach(list.prefix(5)) { app in
+            ForEach(list.prefix(8)) { app in
                 HStack(spacing: 8) {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
-                        .resizable().frame(width: 20, height: 20).accessibilityHidden(true)
-                    Text(app.name).lineLimit(1)
+                    Image(nsImage: AppIcon.of(app.path))
+                        .resizable().frame(width: 24, height: 24).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(app.name).lineLimit(1)
+                        Text(detail(app)).font(.caption).foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    Text(value(app)).monospacedDigit().foregroundStyle(.secondary)
-                    if let running = quittable(app) {
-                        Button("Quit") { running.terminate() }.controlSize(.small)
+                    Text(value(app)).monospacedDigit()
+                    if let match = running[app.path] {
+                        Button("Quit") { match.terminate() }.controlSize(.small)
                             .accessibilityLabel("Quit \(app.name)")
                     }
                 }
@@ -281,11 +325,14 @@ struct TopicDetail: View {
     }
 
     /// Ordinary apps only. They can still ask about unsaved work.
-    private func quittable(_ app: AppUsage) -> NSRunningApplication? {
-        NSWorkspace.shared.runningApplications.first {
-            $0.bundleURL?.path == app.path && $0.activationPolicy == .regular
-                && $0 != .current && $0.bundleIdentifier != "com.apple.finder"
+    private var quittable: [String: NSRunningApplication] {
+        var found: [String: NSRunningApplication] = [:]
+        for app in NSWorkspace.shared.runningApplications
+        where app.activationPolicy == .regular && app != .current
+            && app.bundleIdentifier != "com.apple.finder" {
+            if let path = app.bundleURL?.path { found[path] = app }
         }
+        return found
     }
 }
 
