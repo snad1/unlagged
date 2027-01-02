@@ -53,17 +53,29 @@ public struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
 
 public struct DiskSpace: Sendable {
     public let total: Int64
+    /// What you can use, counting space macOS clears by itself when it's needed.
     public let free: Int64
+    /// What is empty at this moment.
+    public let empty: Int64
     public var used: Int64 { max(0, total - free) }
+    public var clearable: Int64 { max(0, free - empty) }
+
+    init(total: Int64, free: Int64, empty: Int64? = nil) {
+        self.total = total
+        self.free = free
+        self.empty = empty ?? free
+    }
 
     public static func current(home: URL) -> DiskSpace? {
         let keys: Set<URLResourceKey> = [
             .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey,
         ]
         guard let values = try? home.resourceValues(forKeys: keys),
               let total = values.volumeTotalCapacity,
               let free = values.volumeAvailableCapacityForImportantUsage
         else { return nil }
-        return DiskSpace(total: Int64(total), free: free)
+        return DiskSpace(
+            total: Int64(total), free: free, empty: values.volumeAvailableCapacity.map { Int64($0) })
     }
 }

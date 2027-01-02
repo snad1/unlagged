@@ -5,32 +5,51 @@ import UnlaggedCore
 
 @MainActor
 final class MonitorModel: ObservableObject {
-    @Published var reading = SystemReading()
-    @Published var ready = false
-    @Published var apps: [AppUsage] = []
-    @Published var disks: [ExternalDisk] = []
-    @Published var wifi: WiFiSafety?
+    private struct Snapshot {
+        var reading = SystemReading()
+        var ready = false
+        var apps: [AppUsage] = []
+        var disks: [ExternalDisk] = []
+        var wifi: WiFiSafety?
+        var load: [Double] = []
+        var samples: [Sample] = []
+    }
+
+    /// Published as one value, so each reading redraws the screen once.
+    @Published private var now = Snapshot()
+    var reading: SystemReading { now.reading }
+    var ready: Bool { now.ready }
+    var apps: [AppUsage] { now.apps }
+    var disks: [ExternalDisk] { now.disks }
+    var wifi: WiFiSafety? { now.wifi }
+    var load: [Double] { now.load }
     /// The last few minutes, oldest first.
-    @Published var samples: [Sample] = []
+    var samples: [Sample] { now.samples }
     private let monitor = SystemMonitor()
+    private let meter = ProcessMeter()
 
     /// Runs only while something on screen is showing the numbers.
     func watch() async {
         _ = monitor.read()
         try? await Task.sleep(nanoseconds: 500_000_000)
         while !Task.isCancelled {
-            reading = monitor.read()
-            ready = true
-            samples = Array((samples + [Sample(
+            let meter = self.meter
+            let found = await Task.detached(priority: .utility) {
+                (meter.read(), ExternalDisk.connected(), WiFiSafety.current())
+            }.value
+            let reading = monitor.read()
+            var next = now
+            next.reading = reading
+            next.ready = true
+            next.apps = found.0
+            next.disks = found.1
+            next.wifi = found.2
+            next.load = MacInfo.load
+            next.samples = Array((next.samples + [Sample(
                 date: Date(), apps: max(0, reading.processor - reading.system),
                 system: reading.system, down: Double(reading.downloading),
                 up: Double(reading.uploading))]).suffix(60))
-            let found = await Task.detached {
-                (AppUsage.load(), ExternalDisk.connected(), WiFiSafety.current())
-            }.value
-            apps = found.0
-            disks = found.1
-            wifi = found.2
+            now = next
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
     }
@@ -128,6 +147,7 @@ struct SettingsView: View {
     @AppStorage("warnLowSpace") private var warnLowSpace = false
     @AppStorage("helperAlerts") private var helperAlerts = false
     @AppStorage("frozenAlerts") private var frozenAlerts = false
+    @AppStorage("memoryPopup") private var memoryPopup = false
     @AppStorage("menuBarFreeSpace") private var menuBarFreeSpace = false
     @State private var noticesBlocked = false
 
@@ -141,6 +161,17 @@ struct SettingsView: View {
             if let loginProblem {
                 Text(loginProblem).font(.caption).foregroundStyle(.secondary)
             }
+            SwiftUI.Section("Pop-ups") {
+                Toggle("When an app stops responding", isOn: Binding(
+                    get: { frozenAlerts }, set: setFrozenAlerts))
+                if frozenAlerts && !FrozenApps.isAllowed {
+                    Text("Turn on Unlagged in System Settings, Privacy & Security, Accessibility.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Toggle("When memory has nearly run out", isOn: $memoryPopup)
+                Text("Pop-ups let you wait or close an app. Nothing closes unless you choose it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             SwiftUI.Section("Notifications") {
                 Toggle("Remind me to run a check-up every Monday", isOn: Binding(
                     get: { weeklyReminder }, set: setWeekly))
@@ -148,15 +179,9 @@ struct SettingsView: View {
                     get: { warnLowSpace }, set: setLowSpace))
                 Toggle("Warn me about memory, a full Trash, device batteries and external disks",
                        isOn: Binding(get: { helperAlerts }, set: setHelperAlerts))
-                Toggle("Tell me when an app stops responding", isOn: Binding(
-                    get: { frozenAlerts }, set: setFrozenAlerts))
-                if frozenAlerts && !FrozenApps.isAllowed {
-                    Text("Turn on Unlagged in System Settings, Privacy & Security, Accessibility.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
                 Text(noticesBlocked
                      ? "Allow notifications for Unlagged in System Settings first."
-                     : "Warnings work while Unlagged is open or in the menu bar.")
+                     : "Warnings and pop-ups work while Unlagged is open or in the menu bar.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             SwiftUI.Section("Cleaning history") {
@@ -211,9 +236,7 @@ struct SettingsView: View {
 
     private func setFrozenAlerts(_ on: Bool) {
         frozenAlerts = on
-        guard on else { return }
-        if !FrozenApps.isAllowed { FrozenApps.askForAccess() }
-        Task { noticesBlocked = !(await Reminders.askPermission()) }
+        if on && !FrozenApps.isAllowed { FrozenApps.askForAccess() }
     }
 
     private func setLowSpace(_ on: Bool) {

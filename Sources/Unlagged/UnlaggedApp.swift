@@ -156,13 +156,18 @@ struct RootView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $section) {
+            List(selection: Binding(
+                get: { section },
+                // Stay on the tool that's working, but let the list scroll.
+                set: { if model.busy == nil { section = $0 } }
+            )) {
                 ForEach(Section.groups, id: \.title) { group in
                     let items = group.items.filter { $0.matches(search) }
                     if !items.isEmpty {
                         SwiftUI.Section(group.title) {
                             ForEach(items, id: \.self) { item in
                                 Label(item.rawValue, systemImage: item.symbol).tag(item)
+                                    .opacity(model.busy == nil || item == section ? 1 : 0.5)
                             }
                         }
                     }
@@ -170,7 +175,6 @@ struct RootView: View {
             }
             .searchable(text: $search, placement: .sidebar, prompt: "Find a tool")
             .navigationSplitViewColumnWidth(min: 170, ideal: 190)
-            .disabled(model.busy != nil)
         } detail: {
             Group {
                 switch section ?? .overview {

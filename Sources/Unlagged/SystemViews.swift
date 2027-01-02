@@ -43,7 +43,7 @@ struct UpdatesView: View {
 
     private func row(_ update: AppUpdate) -> some View {
         HStack(spacing: 12) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: update.app.url.path))
+            Image(nsImage: AppIcon.of(update.app.url.path))
                 .resizable().frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(update.app.name)

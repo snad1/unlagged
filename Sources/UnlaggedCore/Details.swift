@@ -1,42 +1,31 @@
 import CoreWLAN
 import Foundation
 
-/// Everything one app is using, with its helper processes added in.
-public struct AppUsage: Identifiable, Sendable, Equatable {
-    public let path: String
-    public let name: String
-    /// 100 is one processor core.
-    public let processor: Double
-    /// Approximate: memory shared between processes is counted more than once.
-    public let memory: Int64
-    public var id: String { path }
-
-    public static func load() -> [AppUsage] {
-        guard let data = Tool.run("/bin/ps", ["-Axo", "pid=,pcpu=,rss=,comm="]) else { return [] }
-        return group(SystemMonitor.parse(String(decoding: data, as: UTF8.self)))
-    }
-
-    /// Browsers and editors run many helpers inside one app, so go by the outermost app.
-    static func group(_ processes: [BusyProcess]) -> [AppUsage] {
-        var totals: [String: (processor: Double, memory: Int64)] = [:]
-        for process in processes {
-            guard let end = process.name.range(of: ".app/") else { continue }
-            let path = String(process.name[..<end.lowerBound]) + ".app"
-            let old = totals[path] ?? (0, 0)
-            totals[path] = (old.processor + process.processor, old.memory + process.memory)
-        }
-        return totals.map { path, total in
-            let file = (path as NSString).lastPathComponent
-            return AppUsage(
-                path: path, name: (file as NSString).deletingPathExtension,
-                processor: total.processor, memory: total.memory)
-        }
-        .sorted { $0.memory > $1.memory }
-    }
-}
-
 public enum MacInfo {
     public static var chip: String { text("machdep.cpu.brand_string") ?? "Processor" }
+
+    public static var cores: Int { ProcessInfo.processInfo.activeProcessorCount }
+
+    /// Fast and efficient cores, on chips that have both.
+    public static var coreKinds: (fast: Int, efficient: Int)? {
+        guard let fast = number("hw.perflevel0.physicalcpu"),
+              let efficient = number("hw.perflevel1.physicalcpu"), fast > 0, efficient > 0
+        else { return nil }
+        return (fast, efficient)
+    }
+
+    /// Programs running or waiting to run, averaged over 1, 5 and 15 minutes.
+    public static var load: [Double] {
+        var values = [Double](repeating: 0, count: 3)
+        return getloadavg(&values, 3) == 3 ? values : []
+    }
+
+    private static func number(_ name: String) -> Int? {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
+        return Int(value)
+    }
 
     /// When the Mac last started, counting time asleep.
     public static var started: Date? {
